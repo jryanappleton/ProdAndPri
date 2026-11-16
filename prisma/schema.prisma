@@ -168,6 +168,7 @@ model Task {
   nextRecurrenceAt  DateTime?
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
+  revision          Int              @default(0)
   lastWorkedAt      DateTime?
   completedAt       DateTime?
   githubIssueLink   GitHubIssueLink?
@@ -179,6 +180,19 @@ model Task {
   taskTags          TaskTag[]
   todayItems        TodayPlanItem[]
   importRows        ImportRow[]
+  focusEngineWrites FocusEngineWrite[]
+
+  @@index([workspaceId, status, id])
+}
+
+model FocusEngineWrite {
+  taskId      String
+  key         String
+  requestHash String
+  response    Json
+  task        Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, key])
 }
 
 model Subtask {
@@ -227,6 +241,7 @@ model TaskActivity {
   task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
   eventType  String
   payload    String?
+  source     String?
   createdAt  DateTime @default(now())
 }
 

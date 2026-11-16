@@ -35,6 +35,7 @@ import {
   suggestTaskUpdates
 } from "@/lib/server/ai";
 import { createRepositoryIssue, fetchRepositoryIssues } from "@/lib/server/github";
+import { syncTaskNextActionLink, taskStatusActivity, taskStatusData } from "@/lib/server/task-mutations";
 import { ensureWorkspaceSeeded } from "@/lib/server/seed-workspace";
 import {
   buildTaskAnalysisInput,
@@ -355,7 +356,7 @@ function mapTask(task: TaskRecord): ClientTask {
     })),
     activity: task.activities.map((activity) => ({
       id: activity.id,
-      body: formatTaskActivity(task, activity),
+      body: formatTaskActivity(task, activity) + (activity.source === "focus_engine" ? " via Focus Engine" : ""),
       createdAt: activity.createdAt.toISOString()
     })),
     suggestions: parseSuggestions(task.aiState?.classification),
@@ -811,68 +812,6 @@ function resolveTaskChatDraftTagIds(input: {
   return Array.from(resolved);
 }
 
-async function syncTaskNextActionLink(
-  tx: Prisma.TransactionClient,
-  task: {
-    id: string;
-    nextAction: string | null;
-    nextActionSubtaskId: string | null;
-    subtasks: Array<{ id: string; title: string; isDone: boolean; position: number }>;
-  },
-  nextActionInput: string
-) {
-  const trimmedNextAction = nextActionInput.trim();
-  const linkedSubtask =
-    task.nextActionSubtaskId
-      ? task.subtasks.find((subtask) => subtask.id === task.nextActionSubtaskId) ?? null
-      : null;
-  const activeLinkedSubtask =
-    linkedSubtask && !linkedSubtask.isDone ? linkedSubtask : null;
-
-  if (!trimmedNextAction) {
-    return {
-      nextAction: "",
-      nextActionSubtaskId: null
-    };
-  }
-
-  const reusableSubtask =
-    activeLinkedSubtask ??
-    task.subtasks.find((subtask) => !subtask.isDone && subtask.title === trimmedNextAction) ??
-    null;
-
-  if (reusableSubtask) {
-    if (reusableSubtask.title !== trimmedNextAction) {
-      await tx.subtask.update({
-        where: {
-          id: reusableSubtask.id
-        },
-        data: {
-          title: trimmedNextAction
-        }
-      });
-    }
-
-    return {
-      nextAction: trimmedNextAction,
-      nextActionSubtaskId: reusableSubtask.id
-    };
-  }
-
-  const createdSubtask = await tx.subtask.create({
-    data: {
-      taskId: task.id,
-      title: trimmedNextAction,
-      position: task.subtasks.length
-    }
-  });
-
-  return {
-    nextAction: trimmedNextAction,
-    nextActionSubtaskId: createdSubtask.id
-  };
-}
-
 function slugify(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
@@ -1248,34 +1187,14 @@ export async function createVoiceCapture() {
 }
 
 export async function updateTaskStatus(taskId: string, status: TaskStatus) {
-  const data: Prisma.TaskUpdateInput = {
-    status,
-    updatedAt: new Date(),
-    lastWorkedAt: new Date()
-  };
-
-  if (status === TaskStatus.done) {
-    data.completedAt = new Date();
-    data.waitingReason = null;
-    data.waitingSince = null;
-  } else if (status === TaskStatus.waiting_on) {
-    data.completedAt = null;
-    data.waitingReason = data.waitingReason ?? null;
-    data.waitingSince = new Date();
-  } else {
-    data.completedAt = null;
-    data.waitingReason = null;
-    data.waitingSince = null;
-  }
-
   await prisma.task.update({
     where: {
       id: taskId
     },
     data: {
-      ...data,
+      ...taskStatusData(status, new Date()),
       activities: {
-        create: buildActivity("status_changed", status.replaceAll("_", " "))
+        create: taskStatusActivity(status)
       }
     }
   });
