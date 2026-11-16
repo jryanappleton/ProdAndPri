@@ -6,10 +6,8 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { useAppActions, useAppUiState } from "@/components/shared/AppStateProvider";
 
 const navItems = [
-  { href: "/today", label: "Today" },
-  { href: "/tasks", label: "All Tasks" },
-  { href: "/inbox", label: "Inbox" },
-  { href: "/settings", label: "Settings" }
+  { href: "/tasks", label: "Tasks" },
+  { href: "/inbox", label: "Inbox" }
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -37,21 +35,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <>
       <header className="topbar">
-        <Link href="/today" className="brand">
+        <Link href="/tasks" className="brand">
           <span className="brand-mark">P&amp;P</span>
           <span>Prod &amp; Pri</span>
         </Link>
         <nav className="nav" aria-label="Primary">
           {navItems.map((item) => {
-            const isActive =
-              item.href === "/today"
-                ? pathname === "/today" || pathname === "/"
-                : pathname === item.href || pathname?.startsWith(`${item.href}/`);
+            const isActive = pathname === item.href || pathname?.startsWith(`${item.href}/`);
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 className={isActive ? "active" : undefined}
+                aria-current={isActive ? "page" : undefined}
               >
                 {item.label}
               </Link>

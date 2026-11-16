@@ -31,7 +31,7 @@ const jetbrains = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: "Prod & Pri",
-  description: "Today-first productivity workspace for v1.1 validation."
+  description: "Capture, organize, and manage your tasks."
 };
 
 export default async function RootLayout({
