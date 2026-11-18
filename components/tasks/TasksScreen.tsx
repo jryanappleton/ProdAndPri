@@ -132,7 +132,7 @@ export function TasksScreen() {
 
   async function handleDeleteArea(areaId: string, areaName: string) {
     const confirmed = window.confirm(
-      `Delete the "${areaName}" area? Tasks in it will be moved back to Inbox.`
+      `Delete the "${areaName}" area and all its lists and tasks permanently? This cannot be undone.`
     );
     if (!confirmed) return;
     await deleteArea(areaId);

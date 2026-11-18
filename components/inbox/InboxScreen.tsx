@@ -49,6 +49,7 @@ export function InboxScreen() {
     applySuggestion,
     ignoreSuggestion,
     fileTaskFromInbox,
+    deleteTask,
     getAreaName,
     getListName
   } = useAppState();
@@ -166,6 +167,12 @@ export function InboxScreen() {
     setSelectedId(remaining[0]?.id ?? null);
   }
 
+  async function handleDelete() {
+    if (!task || isSaving) return;
+    if (!window.confirm(`Delete "${task.title}" permanently? This cannot be undone.`)) return;
+    await deleteTask(task.id);
+  }
+
   function describeFrom(suggestion: TaskSuggestion): string {
     if (!task) return "";
     switch (suggestion.field) {
@@ -251,6 +258,14 @@ export function InboxScreen() {
               </p>
               <h1 className="d-title">{task.title}</h1>
               <div className="d-meta">
+                <button
+                  type="button"
+                  className="btn danger"
+                  onClick={handleDelete}
+                  disabled={isSaving}
+                >
+                  Delete task
+                </button>
                 <span className="chip-path">
                   <span className="area">Inbox</span>
                   <span className="sep">/</span>Unfiled

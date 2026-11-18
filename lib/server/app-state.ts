@@ -970,7 +970,7 @@ export async function createTag(name: string) {
 
 export async function deleteArea(areaId: string) {
   await prisma.$transaction(async (tx) => {
-    const affectedTasks = await tx.task.findMany({
+    await tx.task.deleteMany({
       where: {
         OR: [
           {
@@ -982,42 +982,8 @@ export async function deleteArea(areaId: string) {
             }
           }
         ]
-      },
-      select: {
-        id: true
       }
     });
-
-    await tx.task.updateMany({
-      where: {
-        OR: [
-          {
-            areaId
-          },
-          {
-            list: {
-              areaId
-            }
-          }
-        ]
-      },
-      data: {
-        areaId: null,
-        listId: null,
-        isInbox: true,
-        updatedAt: new Date()
-      }
-    });
-
-    if (affectedTasks.length) {
-      await tx.taskActivity.createMany({
-        data: affectedTasks.map((task) => ({
-          taskId: task.id,
-          eventType: "area_deleted",
-          payload: areaId
-        }))
-      });
-    }
 
     await tx.area.delete({
       where: {
