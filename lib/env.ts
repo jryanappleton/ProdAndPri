@@ -5,8 +5,8 @@ const env = {
     process.env.DATABASE_URL ??
     "",
   openAiApiKey: process.env.OPENAI_API_KEY ?? "",
-  openAiClassifyModel: process.env.OPENAI_MODEL_CLASSIFY ?? "gpt-4.1-mini",
-  openAiTodayModel: process.env.OPENAI_MODEL_TODAY ?? "gpt-4.1",
+  openAiClassifyModel: process.env.OPENAI_MODEL_CLASSIFY ?? "gpt-6-luna",
+  openAiTodayModel: process.env.OPENAI_MODEL_TODAY ?? "gpt-6-luna",
   openAiTranscriptionModel:
     process.env.OPENAI_MODEL_TRANSCRIBE ?? "gpt-4o-mini-transcribe",
   githubPersonalAccessToken: process.env.GITHUB_PERSONAL_ACCESS_TOKEN ?? "",
