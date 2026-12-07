@@ -184,9 +184,10 @@ const editSchema = z.strictObject({
   version: z.string().regex(/^(?:0|[1-9]\d{0,9})$/),
   status: z.enum(["done", "open"]).optional(),
   title: editText(1).optional(),
-  nextAction: editText(0).optional()
-}).refine(({ status, title, nextAction }) =>
-  status !== undefined || title !== undefined || nextAction !== undefined
+  nextAction: editText(0).optional(),
+  note: z.string().trim().min(1).max(10000).refine((value) => !value.includes("\0")).optional()
+}).refine(({ status, title, nextAction, note }) =>
+  status !== undefined || title !== undefined || nextAction !== undefined || note !== undefined
 );
 
 export async function updateFocusTask(request: NextRequest, workspaceId: string, taskId: string) {
@@ -200,10 +201,13 @@ export async function updateFocusTask(request: NextRequest, workspaceId: string,
   }
   const parsed = editSchema.safeParse(await request.json().catch(() => undefined));
   if (!parsed.success) {
-    invalid("Supply a version and at least one of status (done or open), title, or nextAction. Other fields are unsupported.");
+    invalid("Supply a version and at least one of status (done or open), title, nextAction, or note. Notes must contain 1 to 10,000 characters. Other fields are unsupported.");
   }
-  const { version, status, title, nextAction } = parsed.data;
-  const requestHash = sha256(JSON.stringify([version, status, title, nextAction])).toString("hex");
+  const { version, status, title, nextAction, note } = parsed.data;
+  // Preserve hashes for accepted requests from clients predating note support.
+  const operation = [version, status, title, nextAction];
+  if (note !== undefined) operation.push(note);
+  const requestHash = sha256(JSON.stringify(operation)).toString("hex");
 
   return prisma.$transaction(async (tx) => {
     // Serialize retries for this task without locking the task before its linked subtask.
@@ -224,7 +228,8 @@ export async function updateFocusTask(request: NextRequest, workspaceId: string,
       if (receipt.requestHash !== requestHash) {
         throw new FocusError(409, "idempotency_key_reused", "That key already belongs to a different edit.");
       }
-      return { task: receipt.response, replayed: true };
+      const { addedNote, ...savedTask } = receipt.response as Prisma.JsonObject;
+      return { task: savedTask, ...(addedNote ? { note: addedNote } : {}), replayed: true };
     }
     if (String(task.revision) !== version) staleTask();
 
@@ -239,7 +244,7 @@ export async function updateFocusTask(request: NextRequest, workspaceId: string,
         title,
         normalizedTitle: title?.toLowerCase(),
         ...(changingStatus ? taskStatusData(status, now) : {}),
-        updatedAt: editingDetails || changingStatus ? now : task.updatedAt
+        updatedAt: editingDetails || changingStatus || note !== undefined ? now : task.updatedAt
       }
     });
     if (updated.count !== 1) staleTask();
@@ -248,11 +253,19 @@ export async function updateFocusTask(request: NextRequest, workspaceId: string,
       throw new FocusError(503, "unavailable", "The integration is unavailable.");
     }
     const activities: Prisma.TaskActivityCreateManyInput[] = [];
+    const addedNote = note === undefined ? undefined : await tx.taskComment.create({
+      data: { taskId, body: note, commentType: "note" },
+      select: { id: true, body: true, createdAt: true }
+    });
+    const savedNote = addedNote ? { ...addedNote, createdAt: addedNote.createdAt.toISOString() } : undefined;
+    if (addedNote) activities.push({ taskId, eventType: "comment_added", source: "focus_engine" });
     if (editingDetails) activities.push({ taskId, eventType: "task_updated", source: "focus_engine" });
     if (changingStatus) activities.push({ taskId, ...taskStatusActivity(status), source: "focus_engine" });
     if (activities.length) await tx.taskActivity.createMany({ data: activities });
     const response = taskResponse(saved, request.nextUrl.origin);
-    await tx.focusEngineWrite.create({ data: { taskId, key, requestHash, response } });
-    return { task: response, replayed: false };
+    await tx.focusEngineWrite.create({
+      data: { taskId, key, requestHash, response: { ...response, ...(savedNote ? { addedNote: savedNote } : {}) } }
+    });
+    return { task: response, ...(savedNote ? { note: savedNote } : {}), replayed: false };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }

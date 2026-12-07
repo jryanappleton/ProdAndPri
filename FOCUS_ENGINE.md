@@ -87,7 +87,9 @@ Example response excerpt.
 {"task":{"id":"demo-task-42","title":"Prepare winter staffing plan","nextAction":"Confirm interviewer availability","version":"14"},"replayed":false}
 ```
 
-Each PATCH targets one task and accepts only `version` and any of `status`, `title`, and `nextAction`. Text is trimmed and limited to 1,000 characters per field. A title must contain text. Send `"nextAction":""` to clear and unlink the next action, leaving the subtask in place. Otherwise, ProdAndPri follows its usual linked-subtask behavior. Display the saved values from the response.
+Each PATCH targets one task and accepts only `version` and any of `status`, `title`, `nextAction`, and `note`. Title and next-action text is trimmed and limited to 1,000 characters per field. A title must contain text. Send `"nextAction":""` to clear and unlink the next action, leaving the subtask in place. Otherwise, ProdAndPri follows its usual linked-subtask behavior. Display the saved values from the response.
+
+To append additional information, send `{"version":"14","note":"Discussed staffing options. Final availability is pending."}` to the same PATCH route with the write credential and a new Idempotency-Key. A note is trimmed, must contain text, and may be up to 10,000 characters. The response includes the saved task and a top-level `note` containing `id`, `body`, and UTC `createdAt`. The note appears in the task's Context section with an activity entry attributed to Focus Engine. A note can accompany any other supported edit in one request. The version check and retry rules also apply to notes. A replay returns the same note ID without adding another note or activity. Task reads omit note history.
 
 ### Conflicts and retries
 

@@ -225,6 +225,57 @@ async function verify() {
   const uiStatus = await request(`${appItem}/status`, { method: "PATCH", body: { status: "waiting_on" } });
   assert.equal(uiStatus.state.tasks.find((row: { id: string }) => row.id === taskId).status, "waiting_on");
   assert.ok((await record()).waitingSince);
+  const beforeNote = await record();
+  const notesBefore = await db.taskComment.findMany({ where: { taskId }, orderBy: { id: "asc" } });
+  for (const note of [" ", "x".repeat(10001), "\0", null, 42]) {
+    await write({ version: String(beforeNote.revision), note }, 400);
+  }
+  await request(item, { method: "PATCH", body: { version: String(beforeNote.revision), note: "Denied" }, expected: 401 });
+  await request(item, {
+    token: readToken, method: "PATCH", key: randomUUID(),
+    body: { version: String(beforeNote.revision), note: "Denied" }, expected: 403
+  });
+  await write({ version: "0", note: "Outside workspace" }, 404, undefined, `${api}/focus-outside`);
+  await write({ version: "0", note: "Stale note" }, 409);
+  const noteKey = randomUUID();
+  const noteBody = { version: String(beforeNote.revision), note: "  Background update\nDetails to keep for later.  " };
+  const noteResults = await Promise.all([write(noteBody, 200, noteKey), write(noteBody, 200, noteKey)]);
+  assert.deepEqual(noteResults.map(({ replayed }) => replayed).sort(), [false, true]);
+  assert.deepEqual(noteResults[0].note, noteResults[1].note);
+  assert.equal(noteResults[0].note.body, noteBody.note.trim());
+  const afterNote = await record();
+  assert.equal(afterNote.nextAction, beforeNote.nextAction);
+  assert.equal(afterNote.nextActionSubtaskId, beforeNote.nextActionSubtaskId);
+  assert.deepEqual(afterNote.subtasks, beforeNote.subtasks);
+  assert.equal(afterNote.description, beforeNote.description);
+  assert.equal(afterNote.title, beforeNote.title);
+  assert.equal(afterNote.status, beforeNote.status);
+  assert.equal(afterNote.revision, beforeNote.revision + 1);
+  assert.deepEqual(afterNote.taskTags, beforeNote.taskTags);
+  assert.equal(afterNote.activities.length, beforeNote.activities.length + 1);
+  assert.ok(afterNote.activities.some(({ eventType, source }) => eventType === "comment_added" && source === "focus_engine"));
+  const notesAfter = await db.taskComment.findMany({ where: { taskId }, orderBy: { id: "asc" } });
+  assert.equal(notesAfter.length, notesBefore.length + 1);
+  assert.deepEqual(notesAfter.filter(({ id }) => id !== noteResults[0].note.id), notesBefore);
+  assert.ok(notesAfter.some(({ id, body, createdAt }) => id === noteResults[0].note.id &&
+    body === noteResults[0].note.body && createdAt.toISOString() === noteResults[0].note.createdAt));
+  await write({ ...noteBody, note: "Different note" }, 409, noteKey);
+  const combined = await write({
+    version: String(afterNote.revision), title: "Task with context", nextAction: "Review the plan", note: "A second note"
+  });
+  assert.equal(combined.note.body, "A second note");
+  assert.equal(combined.task.title, "Task with context");
+  assert.equal(combined.task.nextAction, "Review the plan");
+  assert.deepEqual((await write(noteBody, 200, noteKey)).note, noteResults[0].note);
+  assert.equal(await db.taskComment.count({ where: { taskId } }), notesBefore.length + 2);
+  const uiNotes = await request(`${appItem}/comments`, { method: "POST", body: { body: "Existing app note" } });
+  const uiNoteTask = uiNotes.state.tasks.find((row: { id: string }) => row.id === taskId);
+  assert.ok(uiNoteTask.comments.some(({ id }: { id: string }) => id === combined.note.id));
+  assert.ok(uiNoteTask.activity.some(({ body }: { body: string }) => body === "Added a note via Focus Engine"));
+  assert.equal(uiNoteTask.nextAction, "Review the plan");
+  assert.equal((await read(item)).note, undefined);
+  assert.equal((await read(item)).task.comments, undefined);
+  console.log("Verified appended notes, concurrent retries, preserved details, conflicts, and existing app comments.");
   console.log("Verified an overlapping app edit survives, stale subtask changes roll back, and existing app routes work.");
 }
 
